@@ -33,7 +33,13 @@ impl LineLayout {
             scale_units(units, min_y, factor, f32::floor, legacy);
             (min_y, max_y) = ink_bounds(units);
         }
+        // Fork: PenGPT words are already ink-relative (ink bottom on the
+        // ruling anchor). The guided_rows raise below shifts by deepest
+        // ink per line, double-shifting PenGPT lines by varying amounts
+        // (strikethrough on some rows, correct on others). Skip it when
+        // the bank is active; font fallback glyphs share the line dy.
         let aligned_ink = p.guided_rows
+            && p.pengpt_strokes.is_none()
             && (units.iter().all(|unit| unit.is_text)
                 || matches!(units, [unit] if unit.is_native_diagram));
         if aligned_ink {
@@ -50,11 +56,16 @@ impl LineLayout {
             min_y -= raise;
             max_y -= raise;
         } else if ruled && p.layout_style == LayoutStyle::Standard {
-            gap = gap.min((p.line_spacing - p.font_size).max(2.));
-            let height = (p.line_spacing - gap).floor() as i32;
-            let descent = (p.font_size * 0.30).round() as i32;
-            if fit_standard_ruled_row(units, min_y, max_y, height, descent, legacy) {
-                (min_y, max_y) = ink_bounds(units);
+            // Fork: PenGPT words already fit/lift themselves into the row;
+            // refitting would recenter ink on the ruling (strikethrough).
+            let has_pengpt = p.pengpt_strokes.is_some();
+            if !has_pengpt {
+                gap = gap.min((p.line_spacing - p.font_size).max(2.));
+                let height = (p.line_spacing - gap).floor() as i32;
+                let descent = (p.font_size * 0.30).round() as i32;
+                if fit_standard_ruled_row(units, min_y, max_y, height, descent, legacy) {
+                    (min_y, max_y) = ink_bounds(units);
+                }
             }
         }
         Self {

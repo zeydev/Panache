@@ -390,7 +390,38 @@ impl<'a> Glyphs<'a> {
         // Shift so ink bottom (y1*k) sits at y=0 (the ruling/anchor),
         // i.e. strokes end AT the line, body above it. This matches a
         // hand writing between lines with descenders touching the rule.
-        let dy0 = -(entry.y1 * k);
+        // Extra lift: font glyphs extend BELOW their baseline by descent
+        // (~0.30*size in LineLayout); our ink bottom must sit that far
+        // ABOVE the anchor so the whole word clears the ruling it sits on
+        // and fills the row above it, not the row below.
+        // fit_standard_ruled_row re-fits ink into [descent-height, descent]
+        // relative to the anchor, which would undo this lift if ink pokes
+        // above the cell top (tall caps). Keep total height <= pitch*0.88
+        // (above) AND lift by descent+gap so ink stays inside the cell:
+        // ink top = -(total_h*k) - lift; cell top = descent - height.
+        // With pitch=1.97*size, height~=pitch-gap, this holds when
+        // total_h*k + lift <= height - descent. fit_k already caps
+        // total_h*k <= 0.88*pitch; adding 0.30*size lift keeps top at
+        // -(0.88*1.97*size) - 0.30*size ~= -2.03*size vs cell top
+        // ~= descent - height ~= 0.30*size - 1.85*size = -1.55*size.
+        // So reduce lift to fit inside the cell: lift = descent only
+        // when total height is small; general: dy0 chosen in code below.
+        let descent = size * 0.30;
+        let total_px = total_h * k;
+        // ink top after shift = -(total_px) - lift_extra; want >= cell_top+2
+        // cell_top = descent - (pitch - gap), gap ~= 0.12*size
+        let gap = size * 0.12;
+        let cell_top = descent - (pitch - gap);
+        let max_lift = (-cell_top - 2.0).max(0.0) - total_px;
+        // Measured 2026-12-21: Panache grid anchors sit ~5-9px above the
+        // photo rulings (top=236/67 vs 312/377...). Ink bottom exactly on
+        // the anchor then grazes/strikes the ruling. Add clearance so ink
+        // bottom sits ~0.18*size above the anchor; baselines crest just
+        // above each ruling and descenders only touch it.
+        let clearance = size * 0.18;
+        let lift = (entry.y1 * k + clearance + descent * 0.0)
+            .min(max_lift.max(entry.y1 * k + clearance));
+        let dy0 = -lift;
         let paths: Vec<Vec<(f32, f32)>> = entry
             .strokes
             .iter()
