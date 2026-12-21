@@ -137,6 +137,11 @@ pub struct Parameters {
     #[serde(skip)]
     pub preview_page: Option<usize>,
     pub pdf_save: bool,
+    /// Fork: PenGPT stroke bank for prose words (JSON: word -> strokes).
+    /// When set, Latin prose units are drawn from real PenGPT strokes
+    /// instead of font glyphs; math still uses the font path.
+    #[serde(skip)]
+    pub pengpt_strokes: Option<std::sync::Arc<crate::render::PengptBank>>,
 }
 impl Default for Parameters {
     fn default() -> Self {
@@ -197,6 +202,7 @@ impl Default for Parameters {
             full_preview: true,
             preview_page: None,
             pdf_save: false,
+            pengpt_strokes: None,
         }
     }
 }

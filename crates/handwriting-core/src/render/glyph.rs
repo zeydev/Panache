@@ -128,6 +128,7 @@ pub(super) struct Glyphs<'a> {
     pub(super) written_kappas: bool,
     pub(super) written_calculus: bool,
     pub(super) slash_scripts: crate::text::SlashScripts,
+    pub(super) pengpt: Option<std::sync::Arc<super::pengpt::PengptBank>>,
 }
 type Path = (Vec<(i32, i32)>, i32);
 pub(super) type PositionedGlyph = (Glyph, i32, i32);
@@ -156,6 +157,7 @@ impl<'a> Glyphs<'a> {
             written_kappas: true,
             written_calculus: true,
             slash_scripts: crate::text::SlashScripts::Denominator,
+            pengpt: None,
         }
     }
     pub(super) fn legacy_mask(&self) -> bool {
@@ -187,6 +189,7 @@ impl<'a> Glyphs<'a> {
             ((p.perturb_theta_sigma / 0.05 + (p.perturb_x_sigma + p.perturb_y_sigma) / 6.) / 2.)
                 .clamp(0., 1.);
         glyphs.pen.seed = p.seed;
+        glyphs.pengpt = p.pengpt_strokes.clone();
         Ok(glyphs)
     }
     pub fn glyph(&mut self, c: char, size: f32) -> Result<Glyph> {
@@ -362,6 +365,30 @@ impl<'a> Glyphs<'a> {
         self.symbol_index = index as u64;
         self.box_index = 0;
         self.delimiter_index = 0;
+    }
+
+    /// Fork: draw a whole Latin prose word from PenGPT strokes when the
+    /// bank has it. Returns None to fall through to the font path.
+    /// `size` is Panache font_size px; pen units map via bank.k so the
+    /// PenGPT x-height matches the surrounding font size.
+    pub(super) fn pengpt_word(&mut self, word: &str, size: f32) -> Option<Result<Glyph>> {
+        let bank = self.pengpt.as_ref()?;
+        let entry = bank.get(word)?;
+        let k = bank.k * size;
+        // scale strokes: (x - x0) * k horizontally from glyph origin,
+        // y relative to baseline: (y - baseline_y) * k (y down in pen space).
+        let paths: Vec<Vec<(f32, f32)>> = entry
+            .strokes
+            .iter()
+            .map(|line| {
+                line.iter()
+                    .map(|&(x, y)| ((x - entry.x0) * k, (y - entry.baseline_y) * k))
+                    .collect()
+            })
+            .collect();
+        let advance = (entry.advance * k).max(1.0);
+        // thickness from font-sampled pen at this size (one pen everywhere)
+        Some(self.pen.draw_shaped(size, advance, &paths))
     }
 
     pub fn unit(&mut self, nodes: &[Node], size: f32, index: usize) -> Result<Glyph> {

@@ -36,6 +36,8 @@ pub struct RenderRequest {
 mod composition;
 mod fine;
 mod glyph;
+pub mod pengpt;
+pub use pengpt::PengptBank;
 mod homework;
 mod illustration;
 mod ink;
@@ -542,9 +544,13 @@ fn render_planes(
     let right = w as f32 - p.effective_right_margin();
     let mut paragraph = paragraph::ParagraphLayout::new(&nodes, &units, p.left_margin, right);
     let mut next_node_index = 0;
+    let mut pengpt_consumed_until: i32 = -1;
     for (i, &unit) in units.iter().enumerate() {
         if pages.stopped {
             break;
+        }
+        if (i as i32) <= pengpt_consumed_until {
+            continue;
         }
         cancel.check()?;
         let node_index = next_node_index;
@@ -650,11 +656,63 @@ fn render_planes(
                 pages.y = pages.previous_bottom + p.line_spacing;
             }
             node => {
-                let composition::PreparedGlyph {
-                    glyph,
-                    compound,
-                    fine_parts,
-                } = composer.prepare(&mut glyphs, &mut pages.rng, unit, i, node_index)?;
+                // Fork: whole Latin prose words from the PenGPT bank.
+                // Units are single chars in layout_units, so reassemble
+                // the maximal alnum run starting here and consume it as
+                // one unit when the bank knows the surface word.
+                // Fork: only intercept at a word start (previous unit is
+                // whitespace/newline/break or nothing), consume the whole
+                // maximal run, and skip its units by marking them consumed.
+                let is_word_start = i == 0
+                    || matches!(units[i - 1][0],
+                        Node::Char(c) if c.is_whitespace())
+                    || matches!(units[i - 1][0], Node::Newline | Node::Break);
+                let pengpt_prepared = if p.pengpt_strokes.is_some() && is_word_start {
+                    let mut word = String::new();
+                    let mut j = i;
+                    while j < units.len() {
+                        match units[j] {
+                            [Node::Char(c)] if c.is_ascii_alphanumeric() => {
+                                word.push(*c);
+                                j += 1;
+                            }
+                            [Node::Char(c)] if *c == '\'' || *c == '-' => {
+                                word.push(*c);
+                                j += 1;
+                            }
+                            _ => break,
+                        }
+                    }
+                    // trailing closing punctuation belongs to the word
+                    let mut punct = String::new();
+                    let mut k = j;
+                    while k < units.len() {
+                        match units[k] {
+                            [Node::Char(c)] if ",.!?;:".contains(*c) => {
+                                punct.push(*c);
+                                k += 1;
+                            }
+                            _ => break,
+                        }
+                    }
+                    let surf = format!("{word}{punct}");
+                    let size = (p.font_size
+                        + normal(&mut pages.rng, p.font_size_sigma))
+                    .clamp(1., 2048.);
+                    glyphs
+                        .pengpt_word(&surf, size)
+                        .map(|r| (r, j, k))
+                } else {
+                    None
+                };
+                let (glyph, compound, fine_parts) = if let Some((res, wj, wk)) = pengpt_prepared {
+                    pengpt_consumed_until = (wk - 1) as i32;
+                    let _ = wj;
+                    (res?, true, None)
+                } else {
+                    let prep = composer.prepare(&mut glyphs, &mut pages.rng, unit, i, node_index)?;
+                    (prep.glyph, prep.compound, prep.fine_parts)
+                };
                 if homework_mode
                     && homework::break_before(unit)
                     && let Some(previous) = pages.line.last_mut()

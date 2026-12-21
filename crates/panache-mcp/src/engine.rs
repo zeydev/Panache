@@ -105,6 +105,8 @@ pub struct Engine {
     font_dir: PathBuf,
     pub names: Vec<String>,
     fonts: HashMap<String, Arc<fontdue::Font>>,
+    // Fork: optional PenGPT stroke bank (PANACHE_MCP_PENGPT_BANK).
+    pengpt: Option<Arc<handwriting_core::render::PengptBank>>,
     // The key identifies immutable text AND the draft's immutable style.
     cache: std::collections::VecDeque<CachedPage>,
 }
@@ -127,10 +129,19 @@ impl Engine {
         }
         names.sort();
         ensure!(!names.is_empty(), "No fonts in {}", font_dir.display());
+        let pengpt = match std::env::var("PANACHE_MCP_PENGPT_BANK") {
+            Ok(path) if !path.is_empty() => {
+                let bank = handwriting_core::render::PengptBank::load(&path)
+                    .map_err(|e| anyhow::anyhow!("{e}"))?;
+                Some(Arc::new(bank))
+            }
+            _ => None,
+        };
         Ok(Self {
             font_dir,
             names,
             fonts: HashMap::new(),
+            pengpt,
             cache: Default::default(),
         })
     }
@@ -205,6 +216,7 @@ impl Engine {
             params.fine_edit = true;
         }
         params.fine_edits = edits;
+        params.pengpt_strokes = self.pengpt.clone();
         Ok(RenderRequest {
             text: section.text,
             params,
