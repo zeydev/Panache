@@ -27,6 +27,8 @@ pub struct PengptWord {
     pub y0: f32,
     /// Baseline y in pen units (0 in PenGPT write space).
     pub baseline_y: f32,
+    /// Deepest ink y in pen units (descender/comma depth, > baseline).
+    pub y1: f32,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -93,6 +95,7 @@ impl PengptBank {
                 .get("baseline_y")
                 .and_then(|a| a.as_f64())
                 .unwrap_or(0.0) as f32;
+            let y1 = entry.get("y1").and_then(|a| a.as_f64()).unwrap_or(0.0) as f32;
             words.insert(
                 word.to_string(),
                 PengptWord {
@@ -101,6 +104,7 @@ impl PengptBank {
                     x0,
                     y0,
                     baseline_y,
+                    y1,
                 },
             );
         }

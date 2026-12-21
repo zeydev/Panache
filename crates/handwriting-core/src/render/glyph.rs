@@ -374,15 +374,29 @@ impl<'a> Glyphs<'a> {
     pub(super) fn pengpt_word(&mut self, word: &str, size: f32) -> Option<Result<Glyph>> {
         let bank = self.pengpt.as_ref()?;
         let entry = bank.get(word)?;
-        let k = bank.k * size;
-        // scale strokes: (x - x0) * k horizontally from glyph origin,
-        // y relative to baseline: (y - baseline_y) * k (y down in pen space).
+        // Row placement: Panache puts glyph.origin.y = anchor + glyph.top,
+        // and draw_shaped trims ink so top = ink top. The anchor snaps to
+        // the ruling grid. For ink to FILL the space between rulings
+        // (baseline above the lower ruling, ascenders below the upper
+        // ruling), total height must fit the pitch and the baseline must
+        // sit descender-depth above the anchor. Strokes are therefore
+        // shifted UP by descender depth: ink bottom lands on the ruling.
+        // Pitch: Panache detected line_spacing (67px at font_size 34).
+        // Threaded via size ratio: pitch ~= size * 1.97.
+        let pitch = size * 1.97;
+        let total_h = (entry.y1 - entry.y0).max(0.05);
+        let fit_k = (pitch * 0.88) / total_h;
+        let k = (bank.k * size).min(fit_k);
+        // Shift so ink bottom (y1*k) sits at y=0 (the ruling/anchor),
+        // i.e. strokes end AT the line, body above it. This matches a
+        // hand writing between lines with descenders touching the rule.
+        let dy0 = -(entry.y1 * k);
         let paths: Vec<Vec<(f32, f32)>> = entry
             .strokes
             .iter()
             .map(|line| {
                 line.iter()
-                    .map(|&(x, y)| ((x - entry.x0) * k, (y - entry.baseline_y) * k))
+                    .map(|&(x, y)| ((x - entry.x0) * k, y * k + dy0))
                     .collect()
             })
             .collect();
