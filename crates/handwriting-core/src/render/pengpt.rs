@@ -110,7 +110,7 @@ impl PengptBank {
                 "bank contains no usable words",
             ));
         }
-        Ok(Self { words, k: 4.05 })
+        Ok(Self { words, k: 5.0 })
     }
 
     pub fn get(&self, word: &str) -> Option<&PengptWord> {
